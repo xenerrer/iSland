@@ -19,6 +19,8 @@ O iSland roda como o usuário, sem rede, e conversa com os agentes (Claude Code,
 
 | Prévia do vídeo (opcional) | Capturar a tela além do necessário | Desligada por padrão; precisa da permissão de Gravação de Tela do macOS; captura só a janela do player, em baixa resolução, só enquanto o bloco de música está visível; a imagem fica em memória, nunca é gravada nem enviada |
 
+| Janela de projetos | Expor o conteúdo das conversas | Só com a janela aberta e só do chat selecionado, lê o fim (4 MB) da transcrição que o Claude Code já guarda neste Mac; fica em memória, some ao voltar para o notch, nunca é gravada nem enviada; links do texto não são clicáveis |
+
 ## Riscos residuais (honestos)
 - Build ad-hoc, sem Hardened Runtime nem notarização: o Gatekeeper avisará. **Antes de vender: Developer ID + notarização.**
 - Qualquer processo do **mesmo usuário** consegue falar com o socket (inevitável em um socket local; mitigado pelo item de aprovações acima).

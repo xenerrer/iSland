@@ -2,6 +2,9 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow SemVer.
 
 ## [Unreleased]
+### Added
+- The island can grow into a window: every project grouped by what it needs and, for the chosen one, what you asked, the last answer, files changed and each step. Minimising or closing it goes back to the notch.
+- Favorites, a finished-job toast and an optional live video preview.
 
 ## [0.5.0]
 ### Added

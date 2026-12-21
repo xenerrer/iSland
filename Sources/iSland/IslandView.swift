@@ -14,6 +14,8 @@ struct IslandView: View {
     var onSettings: () -> Void = {}
     /// The "+" in the favorites tile: a menu of projects to pin.
     var onAddFavorite: () -> Void = {}
+    /// Grows the island into a window.
+    var onExpand: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -319,11 +321,12 @@ struct IslandView: View {
             .padding(.leading, IslandLayout.sidePadding - 6)
             .frame(width: wing, alignment: .leading)
             Color.clear.frame(width: layout.notch.width)
-            HStack(spacing: 2) {
+            // Five icons in a wing of about 127 pt: 22 pt each, or the first one slips under the notch.
+            HStack(spacing: 0) {
                 Button {
                     if widgets.focus.isActive { widgets.focus.togglePause() } else { store.pomodoroSetupOn = true }
                 } label: {
-                    Image(systemName: "timer").font(.system(size: 13)).frame(width: 24, height: 24)
+                    Image(systemName: "timer").font(.system(size: 13)).frame(width: 22, height: 24)
                 }
                 .buttonStyle(GearButtonStyle())
                 .help(L10n.t("Pomodoro"))
@@ -331,21 +334,29 @@ struct IslandView: View {
                 Button { store.newChatOn = true } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 12.5))
-                        .frame(width: 24, height: 24)
+                        .frame(width: 22, height: 24)
                 }
                 .buttonStyle(GearButtonStyle())
                 .help(L10n.t("New chat"))
                 .accessibilityLabel(L10n.t("New chat"))
                 Button { store.mirrorJoinURL = nil; store.mirrorOn = true } label: {
-                    MirrorGlyph(size: 14).frame(width: 24, height: 24)
+                    MirrorGlyph(size: 14).frame(width: 22, height: 24)
                 }
                 .buttonStyle(GearButtonStyle())
                 .help(L10n.t("Mirror"))
                 .accessibilityLabel(L10n.t("Mirror"))
+                Button(action: onExpand) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .frame(width: 22, height: 24)
+                }
+                .buttonStyle(GearButtonStyle())
+                .help(L10n.t("Open as a window"))
+                .accessibilityLabel(L10n.t("Open as a window"))
                 Button(action: onSettings) {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 12.5))
-                        .frame(width: 24, height: 24)
+                        .frame(width: 22, height: 24)
                 }
                 .buttonStyle(GearButtonStyle())
                 .help(L10n.t("Settings"))

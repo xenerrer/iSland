@@ -165,7 +165,11 @@ final class SessionStore: ObservableObject {
     private static let revivingEvents: Set<String> = ["UserPromptSubmit", "PermissionRequest", "SessionStart"]
 
     /// The island shows its full content while hovered, and for as long as a question is waiting.
-    var isOpen: Bool { expanded || menuOpen || mirrorOn || newChatOn || pomodoroSetupOn || !requests.isEmpty }
+    var isOpen: Bool { expanded || menuOpen || mirrorOn || newChatOn || pomodoroSetupOn
+        || (!requests.isEmpty && !dashboardInFront) }
+
+    /// The window is the one you are using: questions show there and the notch stays a pill.
+    @Published var dashboardInFront = false
 
     var mode: IslandMode {
         if mirrorOn { return .mirror }

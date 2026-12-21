@@ -109,6 +109,7 @@ final class HoverController {
         }
         guard pending == nil else { return }
         let opening = inside
+        if opening && store.dashboardInFront { return } // the window already shows it all
         pending = Task { @MainActor in
             try? await Task.sleep(for: .seconds(opening ? openDelay : 0.35))
             guard !Task.isCancelled else { return }

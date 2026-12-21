@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var widgets = Widgets(appearance: appearance)
     lazy var identities = SessionIdentityResolver(store: store)
     lazy var currentChat = CurrentChatTracker(store: store)
+    lazy var dashboard = DashboardWindow(store: store)
     lazy var notifier = Notifier(store: store, appearance: appearance, tracker: currentChat)
     let mirror = MirrorManager()
     private let fullscreen = FullscreenWatcher()
@@ -138,6 +139,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // `--dashboard-shot <png> [transcript.jsonl]`: draw the window's content offscreen (no permission needed) and quit.
+        if let i = args.firstIndex(of: "--dashboard-shot"), i + 1 < args.count {
+            seedDemo(expanded: true, withRequest: args.contains("--request"))
+            let model = DashboardModel(store: store)
+            model.selection = .session("a")
+            if let path = args.first(where: { $0.hasSuffix(".jsonl") }), let digest = TranscriptDigest.read(atPath: path) { model.preview(digest) }
+            let host = NSHostingView(rootView: DashboardView(store: store, model: model, onCollapse: {}, onSettings: {})
+                .background(Color(red: 0.075, green: 0.075, blue: 0.09)))
+            host.frame = NSRect(x: 0, y: 0, width: 980, height: 640)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = host
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
+                }
+                NSApp.terminate(nil)
+            }
+            return
+        }
+
         // `--measure-animation`: open and close the real island a few times and report how smoothly it moves.
         if args.contains("--measure-animation") {
             runAnimationMeasurement(on: screen)
@@ -227,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &subscriptions)
         store.onTurnFinished = { [appearance, notifier, store, currentChat] session in
             if appearance.sounds, (session.lastTurnSeconds ?? 0) >= AlertPolicy.minimumTurnSeconds { NSSound(named: "Glass")?.play() }
+            if store.dashboardInFront { return } // you are looking at the list of them all
             notifier.finished(session)
             // A reminder under the notch, for the one you would otherwise forget: a long job, in a chat you are not looking at.
             if appearance.notify, AlertPolicy.shouldAnnounceFinish(turnSeconds: session.lastTurnSeconds,
@@ -236,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         store.onQuestion = { [appearance, store, notifier] sessionId in
             if appearance.sounds { NSSound(named: "Tink")?.play() }
+            if store.dashboardInFront { return }
             notifier.needsYou(sessionId: sessionId, prompt: store.requests.last?.prompt.title ?? "Needs approval")
             // VoiceOver users hear that a decision is waiting (it has about 20 seconds).
             let who = store.displayName(forSession: sessionId) ?? store.sessions[sessionId]?.project ?? ""
@@ -251,6 +276,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusMenu = StatusMenu(appearance: appearance, widgets: widgets)
         statusMenu?.openPomodoroSetup = { [store] in store.pomodoroSetupOn = true }
+        dashboard.onSettings = { [weak self] in self?.showSettings() }
+        dashboard.notchFrame = { [weak self] in
+            let screen = NSScreen.screens.first { $0.displayID == self?.store.focusDisplay } ?? NSScreen.main ?? NSScreen.screens[0]
+            let notch = NotchGeometry.current(for: screen).size
+            return NSRect(x: screen.frame.midX - notch.width / 2, y: screen.frame.maxY - notch.height, width: notch.width, height: notch.height)
+        }
+        // `--dashboard-cycle` (with --demo): open the window, minimise it, close it, and print what happened.
+        if args.contains("--dashboard-cycle") { runDashboardCycle() }
         statusMenu?.openGuide = { [weak self] in self?.showGuide() }
         statusMenu?.clearHistory = { [store] in store.clearHistory() }
         if !OnboardingModel.isDone { DispatchQueue.main.async { [weak self] in self?.showGuide() } } // the first run
@@ -383,7 +416,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let host = IslandHostingView(rootView: IslandView(
             store: store, appearance: appearance, widgets: widgets, mirror: mirror, layout: layout, display: display,
             onSettings: { [weak self] in self?.showSettings() },
-            onAddFavorite: { [weak self] in self?.showFavoritePicker() }))
+            onAddFavorite: { [weak self] in self?.showFavoritePicker() },
+            onExpand: { [weak self] in self?.dashboard.show() }))
         host.sizingOptions = [] // the panel has a fixed frame: no re-measuring of the root view on every update
         panel.contentView = host
     }
@@ -506,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening the app again (Finder, Spotlight) shows the island, which is where the settings gear is.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if dashboard.isOpen { dashboard.show(); return false }
         store.expanded = true
         focusedHover?.hold(for: 6)
         return false
@@ -542,6 +577,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Demo and snapshots
+
+    private func runDashboardCycle() {
+        func report(_ step: String) {
+            let window = NSApp.windows.first { $0.title == "iSland" }
+            print("\(step): visible=\(window?.isVisible ?? false) frame=\(window.map { NSStringFromRect($0.frame) } ?? "-") inFront=\(store.dashboardInFront)",
+                  "islandOpen=\(store.isOpen) dock=\(NSApp.activationPolicy() == .regular) minimised=\(window?.isMiniaturized ?? false)")
+        }
+        Task { @MainActor in
+            for way in ["minimise", "close"] {
+                try? await Task.sleep(for: .seconds(0.8))
+                dashboard.show()
+                try? await Task.sleep(for: .seconds(1))
+                report("opened")
+                let window = NSApp.windows.first { $0.title == "iSland" }
+                if way == "close" { window?.performClose(nil) } else { window?.performMiniaturize(nil) }
+                try? await Task.sleep(for: .seconds(0.8))
+                report(way)
+            }
+            NSApp.terminate(nil)
+        }
+    }
 
     /// Fake sessions so the visuals can be checked without a real agent.
     private func seedDemo(expanded: Bool, withRequest: Bool) {
