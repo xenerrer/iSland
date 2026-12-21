@@ -3,7 +3,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow SemVer.
 
 ## [Unreleased]
 ### Added
-- The island can grow into a window: every project grouped by what it needs and, for the chosen one, what you asked, the last answer, files changed and each step. Minimising or closing it goes back to the notch.
+- The island can grow into a window: every project grouped by what it needs and, for the chosen one, what you asked, the last answer, files changed and each step. The projects are a bento grid filed into sections by folder, by the names in the titles and, for the rest, by Apple's on-device model; right-click a card to move it, and the choice is remembered. Minimising or closing it goes back to the notch.
 - Favorites, a finished-job toast and an optional live video preview.
 
 ## [0.5.0]

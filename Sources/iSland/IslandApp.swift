@@ -143,15 +143,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = args.firstIndex(of: "--dashboard-shot"), i + 1 < args.count {
             seedDemo(expanded: true, withRequest: args.contains("--request"))
             let model = DashboardModel(store: store)
-            model.selection = .session("a")
-            if let path = args.first(where: { $0.hasSuffix(".jsonl") }), let digest = TranscriptDigest.read(atPath: path) { model.preview(digest) }
+            let digest = args.first(where: { $0.hasSuffix(".jsonl") }).flatMap(TranscriptDigest.read(atPath:))
+            if args.contains("--real") { // the catalog of this Mac's own chats, model included: for checking the sorting
+                model.start()
+            } else {
+                func chat(_ title: String, _ hours: Double, _ folder: String = "/demo") -> CatalogChat {
+                    CatalogChat(id: title, title: title, folder: folder, chatId: nil, modified: Date().addingTimeInterval(-hours * 3600))
+                }
+                model.preview(chats: [
+                    chat("Posts de março", 2, "/demo/02. Clientes/12. Clínica Vida"), chat("Site institucional", 30, "/demo/02. Clientes/12. Clínica Vida"),
+                    chat("Identidade visual", 5, "/demo/02. Clientes/15. Barbearia Central"), chat("Tráfego de dezembro", 9, "/demo/02. Clientes/18. Padaria do Porto"),
+                    chat("Catálogo 2027", 26, "/demo/02. Clientes/21. Marcenaria Lenho"), chat("Verde: banners da loja", 50), chat("Fachada nova da Verde", 70),
+                    chat("Roteiro do vídeo 4", 7), chat("Miniatura do vídeo 3", 28), chat("App do notch", 1), chat("MacBook sem espaço", 40),
+                    chat("Criar landing pages", 12), chat("Resumo do curso de copy", 60), chat("Contrato do Pedro", 80),
+                    chat("Plano de lançamento", 20, "/demo/05. Projetos/07. Ebook")], guesses: ["verde": .clients], digest: nil)
+                if let digest { model.selection = "a"; model.preview(chats: [], guesses: [:], digest: digest) }
+            }
             let host = NSHostingView(rootView: DashboardView(store: store, model: model, onCollapse: {}, onSettings: {})
                 .background(Color(red: 0.075, green: 0.075, blue: 0.09)))
             host.frame = NSRect(x: 0, y: 0, width: 980, height: 640)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (args.contains("--real") ? 45 : 0.6)) {
+                if args.contains("--real") { for g in model.groups { print(g.section.rawValue, g.isCertain ? "=" : "~", g.name, "(\(g.chats.count))") } }
                 if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                     host.cacheDisplay(in: host.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))

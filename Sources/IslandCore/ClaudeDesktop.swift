@@ -155,7 +155,13 @@ public final class DesktopChatIndex: @unchecked Sendable {
         defer { lock.unlock() }
         var found: [(chat: DesktopChat, folder: String?, modified: Date)] = []
         for (url, modified) in chatFiles().sorted(by: { $0.modified > $1.modified }).prefix(limit * 2) {
-            guard let chat = Self.parseRecord(try? Data(contentsOf: url)), !chat.isArchived else { continue }
+            var entry = loadHead(of: url, modified: modified)
+            if entry.chatModified != modified, let chat = Self.parseRecord(try? Data(contentsOf: url)) {
+                entry.chat = chat
+                entry.chatModified = modified
+                entries[url.path] = entry
+            }
+            guard let chat = entry.chat, !chat.isArchived else { continue }
             found.append((chat, loadHead(of: url, modified: modified).folder, modified))
             if found.count == limit { break }
         }
@@ -250,6 +256,19 @@ public final class DesktopChatIndex: @unchecked Sendable {
 /// The name of a conversation as Claude Code recorded it in the transcript: the Claude app and `/rename` both
 /// append a "custom-title" entry (and named agents an "agent-name" one), repeated every few turns. A fallback for
 /// chats that did not start in the Claude app, which have no record there.
+public enum TranscriptFile {
+    /// The transcript of a chat that is not running, by its session id: `~/.claude/projects/<folder>/<id>.jsonl`.
+    public static func find(session id: String) -> String? {
+        guard !id.isEmpty, id.count <= 64, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects").path
+        for folder in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
+            let path = "\(root)/\(folder)/\(id).jsonl"
+            if FileManager.default.fileExists(atPath: path) { return path }
+        }
+        return nil
+    }
+}
+
 public enum TranscriptTitle {
     static let tailBytes = 1_048_576
 

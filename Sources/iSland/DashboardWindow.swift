@@ -79,8 +79,6 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
         } completionHandler: { MainActor.assumeIsolated { finish() } }
     }
 
-    func select(_ sessionId: String) { model.selection = .session(sessionId) }
-
     private func make() -> Window {
         let window = Window(contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -142,51 +140,128 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
     }
 }
 
-/// Which chat the window shows, and what its transcript says. The file is read off the main thread, only for the selected chat,
-/// only while the window is up, and only when it changed.
+/// The catalog of projects, which chat is open, and what its transcript says. Files are read off the main thread, only while
+/// the window is up; a transcript only for the open chat, and only when it changed.
 @MainActor
 final class DashboardModel: ObservableObject {
-    enum Selection: Hashable { case session(String), project(String) }
-
-    @Published var selection: Selection? { didSet { if selection != oldValue { digest = nil; seen = nil; refresh() } } }
+    /// The open chat's id; nil shows the grid.
+    @Published var selection: String? { didSet { if selection != oldValue { digest = nil; seen = nil; path = nil; refresh() } } }
     @Published private(set) var digest: TranscriptDigest?
+    @Published private(set) var groups: [CatalogGroup] = []
+    @Published private(set) var guessing = false
+    @Published var search = ""
+
     private let store: SessionStore
+    private let index = DesktopChatIndex()
+    private var memory = CatalogMemory()
+    private var chats: [CatalogChat] = []
     private var timer: Timer?
+    private var ticks = 0
+    private var path: String?
     private var seen: (path: String, size: Int, modified: Date)?
     private var reading = false
+    private var guessTask: Task<Void, Never>?
+    private var previewing = false
 
     init(store: SessionStore) { self.store = store }
 
     func start() {
-        let selected: Bool = { if case .session(let id) = selection { return store.sessions[id] != nil }; return false }()
-        if !selected { selection = store.ordered.first.map { .session($0.id) } }
+        memory = CatalogMemory.load(from: IslandPaths.catalogURL)
+        selection = nil
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         timer?.tolerance = 0.5
-        refresh()
+        ticks = 0
+        loadChats()
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        guessTask?.cancel()
+        guessTask = nil
+        guessing = false
         digest = nil // nothing of a conversation stays in memory once the window is gone
         seen = nil
     }
 
-    func refresh() {
-        guard timer != nil, !reading, case .session(let id) = selection, let path = store.sessions[id]?.transcriptPath,
-              let info = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = info[.size] as? Int, let modified = info[.modificationDate] as? Date else { return }
-        if let seen, seen == (path, size, modified) { return }
-        reading = true
-        let wanted = selection
+    private func tick() {
+        ticks += 1
+        if ticks % 20 == 0 { loadChats() } // names and new chats, twice a minute
+        refresh()
+    }
+
+    // MARK: Catalog
+
+    private func loadChats() {
+        let index = index
+        let recents = store.history.items.filter { $0.chatId == nil }
         Task.detached(priority: .userInitiated) { [weak self] in
-            let result = TranscriptDigest.read(atPath: path)
-            await self?.finished(result, for: wanted, seen: (path, size, modified))
+            var chats = index.recentChats(limit: 90).map {
+                CatalogChat(id: $0.chat.cliSessionId, title: $0.chat.title ?? $0.folder.map { ($0 as NSString).lastPathComponent } ?? "chat",
+                            folder: $0.folder, chatId: $0.chat.localId, modified: $0.modified)
+            }
+            chats += recents.map { CatalogChat(id: $0.key, title: $0.title ?? $0.project, folder: $0.cwd, chatId: nil, modified: $0.lastActive) }
+            await self?.loaded(chats)
         }
     }
 
-    private func finished(_ result: TranscriptDigest?, for wanted: Selection?, seen: (String, Int, Date)) {
+    private func loaded(_ found: [CatalogChat]) {
+        guard timer != nil else { return }
+        chats = found
+        rebuild()
+        guess()
+    }
+
+    private func rebuild() {
+        let next = Catalog.build(chats, memory: memory)
+        if next != groups { groups = next }
+    }
+
+    /// What folders and names could not settle goes to the on-device model, one by one; each answer is remembered.
+    private func guess() {
+        guard guessTask == nil, !previewing, SectionGuesser.isAvailable else { return }
+        let pending = Catalog.needsGuess(groups, memory: memory)
+        guard !pending.isEmpty else { return }
+        guessing = true
+        guessTask = Task { [weak self] in
+            for group in pending {
+                guard let section = await SectionGuesser.guess(group), !Task.isCancelled, let self else { break }
+                self.memory.guessed[group.id] = section
+                self.memory.save(to: IslandPaths.catalogURL)
+                self.rebuild()
+            }
+            guard !Task.isCancelled else { return }
+            self?.guessing = false
+            self?.guessTask = nil
+        }
+    }
+
+    /// Your correction: it wins over every guess, from now on.
+    func move(_ group: CatalogGroup, to section: CatalogSection) {
+        memory.chosen[group.id] = section
+        if !previewing { memory.save(to: IslandPaths.catalogURL) }
+        rebuild()
+    }
+
+    func chat(_ id: String) -> CatalogChat? { chats.first { $0.id == id } }
+
+    // MARK: The open chat
+
+    func refresh() {
+        guard timer != nil, !reading, let id = selection else { return }
+        if path == nil { path = store.sessions[id]?.transcriptPath ?? TranscriptFile.find(session: id) }
+        guard let path, let info = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = info[.size] as? Int, let modified = info[.modificationDate] as? Date else { return }
+        if let seen, seen == (path, size, modified) { return }
+        reading = true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let result = TranscriptDigest.read(atPath: path)
+            await self?.finished(result, for: id, seen: (path, size, modified))
+        }
+    }
+
+    private func finished(_ result: TranscriptDigest?, for wanted: String, seen: (String, Int, Date)) {
         reading = false
         guard timer != nil else { return }
         guard wanted == selection else { refresh(); return }
@@ -195,5 +270,11 @@ final class DashboardModel: ObservableObject {
     }
 
     /// Demos and snapshots.
-    func preview(_ digest: TranscriptDigest) { self.digest = digest }
+    func preview(chats: [CatalogChat], guesses: [String: CatalogSection], digest: TranscriptDigest? = nil) {
+        previewing = true
+        self.chats = chats
+        memory.guessed = guesses
+        rebuild()
+        self.digest = digest
+    }
 }

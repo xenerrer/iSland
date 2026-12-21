@@ -1,112 +1,56 @@
 import IslandCore
 import SwiftUI
 
-/// The window's content: every project on the left, grouped by what it needs; the chosen one on the right.
+/// The window's content: a grid of tiles, one per section, with what is happening now on top. A card opens its chat in place.
 struct DashboardView: View {
     @ObservedObject var store: SessionStore
     @ObservedObject var model: DashboardModel
     let onCollapse: () -> Void
     let onSettings: () -> Void
 
+    private static let gap: CGFloat = 10
+
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 270).background(Color.white.opacity(0.03))
-            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
-            VStack(spacing: 0) {
-                // A question has seconds to be answered: it shows whichever project is selected.
-                if let request = store.requests.first {
-                    ApprovalCard(request: request, chat: store.displayName(forSession: request.sessionId) ?? request.project,
-                                 inChat: store.sessions[request.sessionId]?.chatId != nil, queued: store.requests.count - 1,
-                                 showsShortcuts: store.hotkeysActive) { store.answer(request.id, $0) }
-                        .frame(maxWidth: 560)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 28).padding(.top, 30)
-                }
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            bar
+            // A question has seconds to be answered: it shows whatever is open.
+            if let request = store.requests.first {
+                ApprovalCard(request: request, chat: store.displayName(forSession: request.sessionId) ?? request.project,
+                             inChat: store.sessions[request.sessionId]?.chatId != nil, queued: store.requests.count - 1,
+                             showsShortcuts: store.hotkeysActive) { store.answer(request.id, $0) }
+                    .frame(maxWidth: 560)
+                    .padding(.horizontal, 16).padding(.bottom, 12)
             }
+            if let id = model.selection { detail(id) } else { grid }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
     }
 
-    // MARK: Sidebar
-
-    private var recents: [RecentProject] {
-        let live = Set(store.sessions.values.map(SessionStore.historyKey(for:)))
-        let folders = Set(store.sessions.values.compactMap { s in s.cwd.map { "\(s.agent)|\($0)" } })
-        return store.history.resumable(liveKeys: live, liveFolders: folders, limit: 12)
-    }
-
-    private var sidebar: some View {
-        let ordered = store.ordered
-        return VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Spacer() // the window's own buttons sit at the left
-                iconButton("gearshape", L10n.t("Settings"), onSettings)
-                iconButton("arrow.down.right.and.arrow.up.left", L10n.t("Back to the notch"), onCollapse)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 44)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    group(L10n.t("Needs you"), ordered.filter { $0.state == .needsAttention })
-                    group(L10n.t("Working"), ordered.filter { $0.state == .working })
-                    group(L10n.t("Idle"), ordered.filter { $0.state == .idle })
-                    if ordered.isEmpty {
-                        Text(L10n.t("No active agents")).font(.system(size: 12)).foregroundStyle(.secondary).padding(10)
-                    }
-                    if !recents.isEmpty {
-                        heading(L10n.t("Were active"), recents.count)
-                        ForEach(recents) { project in
-                            row(.project(project.key), title: project.title ?? project.project, subtitle: project.project) {
-                                Image(systemName: "clock.arrow.circlepath").font(.system(size: 11)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+    private var bar: some View {
+        HStack(spacing: 6) {
+            Color.clear.frame(width: 70, height: 1) // the window's own buttons
+            if model.selection != nil {
+                Button { model.selection = nil } label: {
+                    Label(L10n.t("All projects"), systemImage: "chevron.left").font(.system(size: 13, weight: .medium)).padding(.vertical, 5).contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 12)
-            }
-        }
-    }
-
-    @ViewBuilder private func group(_ title: String, _ sessions: [AgentSession]) -> some View {
-        if !sessions.isEmpty {
-            heading(title, sessions.count)
-            ForEach(sessions) { session in
-                row(.session(session.id), title: session.title ?? session.project, subtitle: session.project + " · " + L10n.detail(session.detail)) {
-                    StatusGlyph(state: session.state, agent: session.agent)
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.6))
+                    TextField(L10n.t("Find a project"), text: $model.search).textFieldStyle(.plain).font(.system(size: 13))
                 }
+                .padding(.horizontal, 10).frame(width: 240, height: 28)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
             }
+            Spacer()
+            if model.guessing { Text(L10n.t("Sorting…")).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.6)) }
+            iconButton("gearshape", L10n.t("Settings"), onSettings)
+            iconButton("arrow.down.right.and.arrow.up.left", L10n.t("Back to the notch"), onCollapse)
         }
-    }
-
-    private func heading(_ title: String, _ count: Int) -> some View {
-        Text("\(title)  \(count)")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.6))
-            .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 3)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func row<Glyph: View>(_ item: DashboardModel.Selection, title: String, subtitle: String, @ViewBuilder glyph: () -> Glyph) -> some View {
-        let selected = model.selection == item
-        return Button { model.selection = item } label: {
-            HStack(spacing: 9) {
-                glyph().frame(width: 18, height: 18)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.white).lineLimit(1)
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.65)).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(selected ? 0.13 : 0)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(.horizontal, 12)
+        .frame(height: 50)
     }
 
     private func iconButton(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
@@ -117,56 +61,193 @@ struct DashboardView: View {
         .buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 
+    // MARK: Grid
+
+    private func matches(_ group: CatalogGroup) -> Bool {
+        let wanted = model.search.trimmingCharacters(in: .whitespaces)
+        return wanted.isEmpty || ([group.name] + group.chats.map(\.title)).contains { $0.localizedStandardContains(wanted) }
+    }
+
+    /// Sections in columns of about equal height; the fullest one takes the whole width.
+    private func arrange(_ groups: [CatalogGroup], columns: Int) -> (wide: CatalogSection?, columns: [[CatalogSection]]) {
+        let counts = Dictionary(grouping: groups, by: \.section).mapValues(\.count)
+        var order = CatalogSection.allCases.filter { counts[$0] != nil }
+        let wide = order.max { counts[$0]! < counts[$1]! }.flatMap { counts[$0]! > 4 ? $0 : nil }
+        order.removeAll { $0 == wide }
+        var result = Array(repeating: [CatalogSection](), count: min(columns, max(1, order.count))), heights = Array(repeating: 0, count: result.count)
+        for section in order.sorted(by: { counts[$0]! > counts[$1]! }) {
+            let shortest = heights.indices.min { heights[$0] < heights[$1] }!
+            result[shortest].append(section)
+            heights[shortest] += counts[section]! + 1
+        }
+        return (wide, result)
+    }
+
+    private var grid: some View {
+        GeometryReader { space in
+            let inner = space.size.width - 32
+            let groups = model.groups.filter(matches)
+            let layout = arrange(groups, columns: inner > 1050 ? 3 : 2)
+            ScrollView {
+                VStack(spacing: Self.gap) {
+                    if !store.sessions.isEmpty && model.search.isEmpty { nowTile }
+                    if let wide = layout.wide { sectionTile(wide, groups, columns: max(2, Int(inner / 300))) }
+                    HStack(alignment: .top, spacing: Self.gap) {
+                        ForEach(layout.columns.indices, id: \.self) { index in
+                            VStack(spacing: Self.gap) { ForEach(layout.columns[index], id: \.self) { sectionTile($0, groups, columns: 1) } }
+                                .frame(maxWidth: .infinity, alignment: .top)
+                        }
+                    }
+                    if groups.isEmpty {
+                        Text(L10n.t("Nothing found")).font(.system(size: 13)).foregroundStyle(.secondary).padding(40)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 16)
+            }
+        }
+    }
+
+    private func grid<Content: View>(_ columns: Int, @ViewBuilder _ content: () -> Content) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8, content: content)
+    }
+
+    private var nowTile: some View {
+        let sessions = store.ordered.sorted { rank($0.state) < rank($1.state) }
+        return VStack(alignment: .leading, spacing: 10) {
+            tileTitle(L10n.t("Now"), "bolt.fill", sessions.count)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 8, alignment: .top)], spacing: 8) {
+                ForEach(sessions) { session in
+                    Button { model.selection = session.id } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 7) {
+                                StatusGlyph(state: session.state, agent: session.agent)
+                                Text(stateName(session.state)).font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(session.state == .needsAttention ? Color(red: 1, green: 0.62, blue: 0.58) : Color.white.opacity(0.75))
+                            }
+                            Text(session.title ?? session.project).font(.system(size: 14, weight: .semibold)).lineLimit(2, reservesSpace: true)
+                            SessionDetail(session: session).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.75)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(session.state == .needsAttention ? Color(red: 0.8, green: 0.2, blue: 0.18).opacity(0.35) : Color.white.opacity(0.08)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bentoTile(.agents)
+    }
+
+    private func rank(_ state: SessionState) -> Int { state == .needsAttention ? 0 : state == .working ? 1 : 2 }
+    private func stateName(_ state: SessionState) -> String {
+        L10n.t(state == .needsAttention ? "Needs you" : state == .working ? "Working" : "Idle now")
+    }
+
+    private func tileTitle(_ title: String, _ symbol: String, _ count: Int) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+            Text(title).font(.system(size: 14, weight: .semibold))
+            Text("\(count)").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(Color.white.opacity(0.7))
+        }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    private func sectionTile(_ section: CatalogSection, _ all: [CatalogGroup], columns: Int) -> some View {
+        let groups = all.filter { $0.section == section }
+        return VStack(alignment: .leading, spacing: 10) {
+            tileTitle(section.title, section.symbol, groups.count)
+            grid(columns) { ForEach(groups) { card($0) } }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bentoTile(.custom(section.color))
+    }
+
+    /// One project: its name, its newest chat, and the others behind the count.
+    private func card(_ group: CatalogGroup) -> some View {
+        let newest = group.chats[0]
+        let subtitle = Catalog.shortTitle(newest.title, in: group.name)
+        let live = group.chats.compactMap { store.sessions[$0.id]?.state }.min { rank($0) < rank($1) }
+        return HStack(spacing: 8) {
+            Button { model.selection = newest.id } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        if let live { Circle().fill(live == .needsAttention ? Color.red : live == .working ? ClaudeSpinner.orange : Color.green).frame(width: 7, height: 7) }
+                        Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    }
+                    Text((subtitle.isEmpty ? "" : subtitle + " · ") + newest.modified.formatted(.relative(presentation: .named, unitsStyle: .narrow)))
+                        .font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.72)).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if group.chats.count > 1 {
+                Menu("\(group.chats.count)") {
+                    ForEach(group.chats.prefix(20)) { chat in Button(chat.title) { model.selection = chat.id } }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .font(.system(size: 11)).help(L10n.t("Chats of this project"))
+            }
+        }
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+        .contextMenu {
+            Menu(L10n.t("Move to")) {
+                ForEach(CatalogSection.allCases, id: \.self) { section in
+                    Button { model.move(group, to: section) } label: { Label(section.title, systemImage: section.symbol) }.disabled(section == group.section)
+                }
+            }
+        }
+    }
+
     // MARK: Detail
 
-    @ViewBuilder private var detail: some View {
-        switch model.selection {
-        case .session(let id):
-            if let session = store.sessions[id] { sessionDetail(session) } else { empty }
-        case .project(let key):
-            if let project = store.history.items.first(where: { $0.key == key }) { projectDetail(project) } else { empty }
-        case nil: empty
+    @ViewBuilder private func detail(_ id: String) -> some View {
+        if let session = store.sessions[id] {
+            page(id, title: session.title ?? session.project, button: session.chatId == nil ? "Open app" : "Open in Claude", open: { store.focus(id) }) {
+                StatusGlyph(state: session.state, agent: session.agent)
+                SessionDetail(session: session)
+                Text("· " + session.project).lineLimit(1)
+            }
+        } else if let chat = model.chat(id) {
+            page(id, title: chat.title, button: chat.chatId == nil ? "Go back to this project" : "Open in Claude", open: { open(chat) }) {
+                Text(chat.modified.formatted(.relative(presentation: .named)))
+                if let folder = chat.folder { Text("· " + (folder as NSString).lastPathComponent).lineLimit(1).help(folder) }
+            }
+        } else {
+            Text(L10n.t("Nothing found")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private var empty: some View {
-        Text(L10n.t("Choose a project")).font(.system(size: 14)).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func open(_ chat: CatalogChat) {
+        store.resume(store.history.items.first { $0.key == chat.id }
+            ?? RecentProject(agent: "claude", project: chat.title, cwd: chat.folder, title: chat.title, chatId: chat.chatId, lastActive: chat.modified))
     }
 
-    private func projectDetail(_ project: RecentProject) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(project.title ?? project.project).font(.system(size: 20, weight: .semibold))
-            if let cwd = project.cwd { Text(cwd).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled) }
-            Text(project.lastActive.formatted(.relative(presentation: .named))).font(.system(size: 12)).foregroundStyle(.secondary)
-            Button(L10n.t("Go back to this project")) { store.resume(project) }.padding(.top, 6)
-            Spacer()
-        }
-        .padding(.horizontal, 28).padding(.top, 50)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func sessionDetail(_ session: AgentSession) -> some View {
+    private func page<Status: View>(_ id: String, title: String, button: String, open: @escaping () -> Void, @ViewBuilder status: () -> Status) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(session.title ?? session.project).font(.system(size: 20, weight: .semibold)).lineLimit(2)
+                    Text(title).font(.system(size: 20, weight: .semibold)).lineLimit(2)
                     HStack(spacing: 7) {
-                        StatusGlyph(state: session.state, agent: session.agent)
-                        SessionDetail(session: session)
-                        Text("· " + session.project).lineLimit(1)
-                        if let model = model.digest?.model { Text("· " + model).lineLimit(1) }
+                        status()
+                        if let name = model.digest?.model { Text("· " + name).lineLimit(1) }
                     }
                     .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.72))
                 }
                 Spacer(minLength: 8)
-                Button(L10n.t(session.chatId == nil ? "Open app" : "Open in Claude")) { store.focus(session.id) }
+                Button(L10n.t(button), action: open)
             }
-            .padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 16)
+            .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 16)
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if let digest = model.digest, !digest.isEmpty { content(digest) }
-                    else if session.agent != AgentKind.claude.rawValue || session.transcriptPath == nil {
+                    if let digest = model.digest, !digest.isEmpty { content(digest) } else {
                         Text(L10n.t("No details for this one: only its status is known.")).font(.system(size: 13)).foregroundStyle(.secondary)
                     }
                 }
@@ -174,7 +255,7 @@ struct DashboardView: View {
                 .padding(.horizontal, 28).padding(.vertical, 22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .id(session.id) // another chat starts from the top
+            .id(id) // another chat starts from the top
         }
     }
 
@@ -251,5 +332,52 @@ struct DashboardView: View {
         var result = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
         result.link = nil
         return result
+    }
+}
+
+extension CatalogSection {
+    var title: String {
+        switch self {
+        case .clients: L10n.t("Clients")
+        case .projects: L10n.t("My projects")
+        case .video: L10n.t("Video and content")
+        case .design: L10n.t("Design")
+        case .web: L10n.t("Websites")
+        case .code: L10n.t("Apps and automation")
+        case .study: L10n.t("Study")
+        case .admin: L10n.t("Documents and money")
+        case .personal: L10n.t("Personal")
+        case .other: L10n.t("Other")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .clients: "person.2.fill"
+        case .projects: "lightbulb.fill"
+        case .video: "play.rectangle.fill"
+        case .design: "paintbrush.pointed.fill"
+        case .web: "globe"
+        case .code: "hammer.fill"
+        case .study: "book.fill"
+        case .admin: "doc.text.fill"
+        case .personal: "heart.fill"
+        case .other: "tray.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .clients: Color(red: 0.28, green: 0.56, blue: 1.00)
+        case .projects: Color(red: 1.00, green: 0.72, blue: 0.25)
+        case .video: Color(red: 1.00, green: 0.36, blue: 0.36)
+        case .design: Color(red: 0.95, green: 0.40, blue: 0.75)
+        case .web: Color(red: 0.20, green: 0.75, blue: 0.80)
+        case .code: Color(red: 0.35, green: 0.80, blue: 0.50)
+        case .study: Color(red: 0.62, green: 0.45, blue: 1.00)
+        case .admin: Color(red: 0.62, green: 0.68, blue: 0.78)
+        case .personal: Color(red: 1.00, green: 0.52, blue: 0.40)
+        case .other: Color(red: 0.55, green: 0.55, blue: 0.58)
+        }
     }
 }
