@@ -23,6 +23,8 @@ O iSland roda como o usuário, sem rede, e conversa com os agentes (Claude Code,
 
 | Catálogo dos projetos | Revelar nomes de clientes | Usa só pasta e título; o que é dúvida vai para o modelo da Apple que roda no próprio Mac, offline; seções e correções ficam em `~/.island/catalog.json` (0600) |
 
+| Resumo "onde parei" | Expor o andamento dos projetos | Com a janela aberta, lê o fim da conversa mais recente de cada projeto do último mês; o resumo é feito pelo modelo da Apple no próprio Mac, offline; uma linha por chat fica em `~/.island/briefs.json` (0600), a conversa não é copiada |
+
 ## Riscos residuais (honestos)
 - Build ad-hoc, sem Hardened Runtime nem notarização: o Gatekeeper avisará. **Antes de vender: Developer ID + notarização.**
 - Qualquer processo do **mesmo usuário** consegue falar com o socket (inevitável em um socket local; mitigado pelo item de aprovações acima).

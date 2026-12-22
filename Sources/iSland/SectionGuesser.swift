@@ -31,14 +31,34 @@ enum SectionGuesser {
     Answer with the section word only.
     """
 
+    /// One line saying where a piece of work stands, from the last answer of its chat; nil when it could not be asked.
+    static func brief(_ reply: String) async -> String? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            let language = L10n.isPortuguese ? "Brazilian Portuguese" : "English"
+            let start = L10n.isPortuguese ? "Falta você" : "You need to"
+            let session = LanguageModelSession(instructions: """
+            You write status notes. You get the last message an assistant sent to its user about a piece of work.
+            Write ONE sentence in \(language), at most 14 words, saying where the work stands: what is ready and what is missing.
+            If the message asks the user for something, say what it needs, starting with "\(start)". No greeting, no quotes, no markdown.
+            """)
+            return try? await session.respond(to: ChatBrief.excerpt(reply),
+                                              options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 60)).content
+        }
+        #endif
+        return nil
+    }
+
     /// nil when it could not be asked; `.other` when the answer is not one of the sections.
-    static func guess(_ group: CatalogGroup) async -> CatalogSection? {
+    static func guess(_ group: CatalogGroup, examples: [CatalogMemory.Example] = []) async -> CatalogSection? {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let titles = ([group.name] + group.chats.prefix(3).map(\.title)).map { String($0.prefix(90)) }
             var unique: [String] = []
             for title in titles where !unique.contains(title) { unique.append(title) }
-            let session = LanguageModelSession(instructions: rules)
+            let learned = examples.isEmpty ? "" : "\nThis person already filed these, follow the same logic: "
+                + examples.map { "\"\($0.name.prefix(60))\" = \($0.section.rawValue)" }.joined(separator: ". ") + "."
+            let session = LanguageModelSession(instructions: rules + learned)
             guard let answer = try? await session.respond(to: "Title: " + unique.joined(separator: " / "),
                                                           options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 6)).content else { return nil }
             let word = answer.lowercased().split { !$0.isLetter }.first.map(String.init) ?? ""

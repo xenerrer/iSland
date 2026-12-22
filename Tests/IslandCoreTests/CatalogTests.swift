@@ -56,6 +56,17 @@ import Testing
         #expect(Catalog.needsGuess(g, memory: memory).isEmpty)
     }
 
+    @Test func correctionsBecomeExamples() throws {
+        var memory = CatalogMemory()
+        let groups = Catalog.build((0..<12).map { chat("Marca\($0)", ago: Double($0)) }, memory: memory)
+        for g in groups { memory.choose(.clients, for: g) }
+        memory.choose(.design, for: groups[11])
+        #expect(memory.examples?.count == CatalogMemory.maxExamples && memory.examples?.last == .init(name: groups[11].name, section: .design))
+        // a file from before examples existed still loads
+        let old = try JSONDecoder().decode(CatalogMemory.self, from: Data(#"{"chosen":{"a":"web"},"guessed":{}}"#.utf8))
+        #expect(old.chosen["a"] == .web && old.examples == nil)
+    }
+
     @Test func memorySurvivesAndIsOwnerOnly() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("island-cat-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

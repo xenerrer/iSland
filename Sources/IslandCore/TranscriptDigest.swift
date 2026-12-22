@@ -35,7 +35,7 @@ public struct TranscriptDigest: Equatable, Sendable {
 
     public init() {}
 
-    public static func read(atPath path: String) -> TranscriptDigest? {
+    public static func read(atPath path: String, tail tailBytes: Int = tailBytes) -> TranscriptDigest? {
         guard path.hasPrefix("/"), path.hasSuffix(".jsonl"), let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         guard let end = try? handle.seekToEnd() else { return nil }

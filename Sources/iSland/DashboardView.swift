@@ -1,7 +1,7 @@
 import IslandCore
 import SwiftUI
 
-/// The window's content: a grid of tiles, one per section, with what is happening now on top. A card opens its chat in place.
+/// The window's content: a grid of tiles, one per section, with what is happening now on top. A click on a card goes to its chat in Claude.
 struct DashboardView: View {
     @ObservedObject var store: SessionStore
     @ObservedObject var model: DashboardModel
@@ -91,6 +91,7 @@ struct DashboardView: View {
             ScrollView {
                 VStack(spacing: Self.gap) {
                     if !store.sessions.isEmpty && model.search.isEmpty { nowTile }
+                    if !model.waiting.isEmpty && model.search.isEmpty { waitingTile(columns: max(2, Int(inner / 300))) }
                     if let wide = layout.wide { sectionTile(wide, groups, columns: max(2, Int(inner / 300))) }
                     HStack(alignment: .top, spacing: Self.gap) {
                         ForEach(layout.columns.indices, id: \.self) { index in
@@ -117,7 +118,7 @@ struct DashboardView: View {
             tileTitle(L10n.t("Now"), "bolt.fill", sessions.count)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 8, alignment: .top)], spacing: 8) {
                 ForEach(sessions) { session in
-                    Button { model.selection = session.id } label: {
+                    Button { go(session.id) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 7) {
                                 StatusGlyph(state: session.state, agent: session.agent)
@@ -134,6 +135,7 @@ struct DashboardView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { detailsButton(session.id) }
                 }
             }
         }
@@ -141,6 +143,52 @@ struct DashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .bentoTile(.agents)
     }
+
+    /// Chats that ended on a question or on something only you can do, however long ago you left them.
+    private func waitingTile(columns: Int) -> some View {
+        let items = model.waiting
+        let shown = model.showsAllWaiting ? items : Array(items.prefix(columns * 2))
+        return VStack(alignment: .leading, spacing: 10) {
+            tileTitle(L10n.t("Waiting for you"), "hand.raised.fill", items.count)
+            grid(columns) {
+                ForEach(shown, id: \.chat.id) { item in
+                    HStack(alignment: .top, spacing: 6) {
+                        Button { go(item.chat.id) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(item.group.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    Text(ago(item.chat.modified)).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.72)).fixedSize()
+                                }
+                                Text(item.brief.text ?? item.chat.title).font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.88))
+                                    .lineLimit(3, reservesSpace: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Button { model.markHandled(item.chat.id) } label: {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.white.opacity(0.75))
+                                .frame(width: 24, height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help(L10n.t("Dealt with")).accessibilityLabel(L10n.t("Dealt with") + ": " + item.group.name)
+                    }
+                    .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.08)))
+                    .contextMenu { detailsButton(item.chat.id) }
+                }
+            }
+            if items.count > columns * 2 {
+                Button(model.showsAllWaiting ? L10n.t("Show fewer") : L10n.n("Show all %d", items.count)) { model.showsAllWaiting.toggle() }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white.opacity(0.8)).padding(.vertical, 3)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bentoTile(.approval)
+    }
+
+    private func ago(_ date: Date) -> String { date.formatted(.relative(presentation: .named, unitsStyle: .narrow)) }
 
     private func rank(_ state: SessionState) -> Int { state == .needsAttention ? 0 : state == .working ? 1 : 2 }
     private func stateName(_ state: SessionState) -> String {
@@ -180,17 +228,20 @@ struct DashboardView: View {
     /// One project: its name, its newest chat, and the others behind the count.
     private func card(_ group: CatalogGroup) -> some View {
         let newest = group.chats[0]
-        let subtitle = Catalog.shortTitle(newest.title, in: group.name)
+        // Where it stands; until that is known, the chat's own title.
+        let subtitle = model.briefs[newest.id]?.text ?? Catalog.shortTitle(newest.title, in: group.name)
         let live = group.chats.compactMap { store.sessions[$0.id]?.state }.min { rank($0) < rank($1) }
         return HStack(spacing: 8) {
-            Button { model.selection = newest.id } label: {
+            Button { go(newest.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         if let live { Circle().fill(live == .needsAttention ? Color.red : live == .working ? ClaudeSpinner.orange : Color.green).frame(width: 7, height: 7) }
                         Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(ago(newest.modified)).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.72)).fixedSize()
                     }
-                    Text((subtitle.isEmpty ? "" : subtitle + " · ") + newest.modified.formatted(.relative(presentation: .named, unitsStyle: .narrow)))
-                        .font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.72)).lineLimit(1)
+                    Text(subtitle.isEmpty ? " " : subtitle).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.75)).lineLimit(2, reservesSpace: true)
+                        .help(subtitle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -198,7 +249,7 @@ struct DashboardView: View {
             .buttonStyle(.plain)
             if group.chats.count > 1 {
                 Menu("\(group.chats.count)") {
-                    ForEach(group.chats.prefix(20)) { chat in Button(chat.title) { model.selection = chat.id } }
+                    ForEach(group.chats.prefix(20)) { chat in Button(chat.title) { go(chat.id) } }
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .font(.system(size: 11)).help(L10n.t("Chats of this project"))
@@ -207,6 +258,7 @@ struct DashboardView: View {
         .padding(.horizontal, 11).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
         .contextMenu {
+            detailsButton(newest.id)
             Menu(L10n.t("Move to")) {
                 ForEach(CatalogSection.allCases, id: \.self) { section in
                     Button { model.move(group, to: section) } label: { Label(section.title, systemImage: section.symbol) }.disabled(section == group.section)
@@ -232,6 +284,15 @@ struct DashboardView: View {
         } else {
             Text(L10n.t("Nothing found")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// A click goes straight to the chat.
+    private func go(_ id: String) {
+        if store.sessions[id] != nil { store.focus(id) } else if let chat = model.chat(id) { open(chat) }
+    }
+
+    private func detailsButton(_ id: String) -> some View {
+        Button(L10n.t("See details")) { model.selection = id }
     }
 
     private func open(_ chat: CatalogChat) {

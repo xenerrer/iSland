@@ -39,6 +39,23 @@ public struct CatalogGroup: Equatable, Identifiable, Sendable {
 public struct CatalogMemory: Codable, Equatable, Sendable {
     public var chosen: [String: CatalogSection] = [:]
     public var guessed: [String: CatalogSection] = [:]
+    /// Your latest corrections, newest last: they are shown to the model as examples of how you file things.
+    public var examples: [Example]?
+
+    public struct Example: Codable, Equatable, Sendable {
+        public var name: String
+        public var section: CatalogSection
+    }
+
+    public static let maxExamples = 10
+
+    /// Files the group where you said, and keeps it as an example.
+    public mutating func choose(_ section: CatalogSection, for group: CatalogGroup) {
+        chosen[group.id] = section
+        var list = (examples ?? []).filter { $0.name != group.name }
+        list.append(Example(name: group.name, section: section))
+        examples = list.suffix(Self.maxExamples)
+    }
 
     public init() {}
 
@@ -48,11 +65,7 @@ public struct CatalogMemory: Codable, Equatable, Sendable {
 
     public func save(to url: URL) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        let folder = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let temporary = folder.appendingPathComponent(".catalog.json.tmp")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        _ = try? FileManager.default.replaceItemAt(url, withItemAt: temporary)
+        PrivateFile.write(data, to: url)
     }
 }
 

@@ -150,6 +150,7 @@ final class DashboardModel: ObservableObject {
     @Published private(set) var groups: [CatalogGroup] = []
     @Published private(set) var guessing = false
     @Published var search = ""
+    @Published var showsAllWaiting = false
     /// Sections showing every project instead of the newest few.
     @Published var expanded: Set<CatalogSection> = []
 
@@ -157,6 +158,10 @@ final class DashboardModel: ObservableObject {
     private let index = DesktopChatIndex()
     private var memory = CatalogMemory()
     private var chats: [CatalogChat] = []
+    /// Where each project's newest chat stands, by chat id.
+    @Published private(set) var briefs: [String: ChatBrief] = [:]
+    /// Guesses to ask again, because a correction may have changed them.
+    private var doubted: Set<String> = []
     private var timer: Timer?
     private var ticks = 0
     private var path: String?
@@ -169,6 +174,7 @@ final class DashboardModel: ObservableObject {
 
     func start() {
         memory = CatalogMemory.load(from: IslandPaths.catalogURL)
+        briefs = ChatBrief.load(from: IslandPaths.briefsURL)
         selection = nil
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
@@ -183,6 +189,7 @@ final class DashboardModel: ObservableObject {
         guessTask?.cancel()
         guessTask = nil
         guessing = false
+        replies = [:]
         digest = nil // nothing of a conversation stays in memory once the window is gone
         seen = nil
     }
@@ -220,30 +227,95 @@ final class DashboardModel: ObservableObject {
         if next != groups { groups = next }
     }
 
-    /// What folders and names could not settle goes to the on-device model, one by one; each answer is remembered.
+    /// Reads where the chats stand, then hands the on-device model what is left: sections that folders and names could not
+    /// settle, and a written line per chat. One at a time; every answer is remembered.
     private func guess() {
-        guard guessTask == nil, !previewing, SectionGuesser.isAvailable else { return }
-        let pending = Catalog.needsGuess(groups, memory: memory)
-        guard !pending.isEmpty else { return }
-        guessing = true
+        guard guessTask == nil, !previewing else { return }
         guessTask = Task { [weak self] in
-            for group in pending {
-                guard let section = await SectionGuesser.guess(group), !Task.isCancelled, let self else { break }
-                self.memory.guessed[group.id] = section
-                self.memory.save(to: IslandPaths.catalogURL)
-                self.rebuild()
-            }
+            await self?.readBriefs()
+            await self?.askModel()
             guard !Task.isCancelled else { return }
             self?.guessing = false
             self?.guessTask = nil
         }
     }
 
-    /// Your correction: it wins over every guess, from now on.
+    private func askModel() async {
+        guard SectionGuesser.isAvailable else { return }
+        for group in groups where !group.isCertain && (memory.guessed[group.id] == nil || doubted.contains(group.id)) {
+            guessing = true
+            guard let section = await SectionGuesser.guess(group, examples: memory.examples ?? []), !Task.isCancelled else { return }
+            doubted.remove(group.id)
+            guard memory.chosen[group.id] == nil else { continue } // you decided meanwhile
+            memory.guessed[group.id] = section
+            memory.save(to: IslandPaths.catalogURL)
+            rebuild()
+        }
+        for (id, reply) in replies {
+            guard let brief = briefs[id], !brief.isWritten else { continue }
+            guessing = true
+            guard let line = await SectionGuesser.brief(reply), !Task.isCancelled else { return }
+            replies[id] = nil
+            guard var now = briefs[id], now.size == brief.size else { continue }
+            now.write(line)
+            now.isWritten = true // asked once is enough, even when the answer was no use
+            briefs[id] = now
+            ChatBrief.save(briefs, to: IslandPaths.briefsURL)
+        }
+    }
+
+    /// Answers still to be put in one line; emptied as they are.
+    private var replies: [String: String] = [:]
+
+    /// The end of the newest chat of each project of the last month, when it changed. A chat at work is left alone.
+    private func readBriefs() async {
+        let month = Date().addingTimeInterval(-30 * 24 * 3600)
+        let wanted = groups.map { $0.chats[0] }.filter { $0.modified > month && store.sessions[$0.id]?.state != .working }.map(\.id)
+        let known = briefs.mapValues { ($0.size, $0.isWritten) }, waitingReplies = Set(replies.keys)
+        let found = await Task.detached(priority: .utility) { () -> [(String, ChatBrief, String?)] in
+            wanted.compactMap { id in
+                guard let path = TranscriptFile.find(session: id),
+                      let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int else { return nil }
+                if let (old, written) = known[id], old == size, written || waitingReplies.contains(id) { return nil }
+                guard let digest = TranscriptDigest.read(atPath: path, tail: 1_048_576) else { return nil }
+                return (id, ChatBrief.quick(digest, size: size), digest.lastReply)
+            }
+        }.value
+        guard timer != nil else { return }
+        var next = briefs
+        for (id, brief, reply) in found {
+            if next[id]?.size != brief.size { next[id] = brief }
+            replies[id] = reply
+        }
+        let alive = Set(chats.map(\.id))
+        next = next.filter { alive.contains($0.key) }
+        if next != briefs { briefs = next; ChatBrief.save(next, to: IslandPaths.briefsURL) }
+    }
+
+    /// Projects that stopped on something only you can answer, newest first; two weeks at most.
+    var waiting: [(group: CatalogGroup, chat: CatalogChat, brief: ChatBrief)] {
+        let limit = Date().addingTimeInterval(-14 * 24 * 3600)
+        return groups.compactMap { group in
+            let chat = group.chats[0]
+            guard let brief = briefs[chat.id], brief.waiting, !brief.isHandled, chat.modified > limit,
+                  store.sessions[chat.id]?.state != .working else { return nil }
+            return (group, chat, brief)
+        }
+    }
+
+    func markHandled(_ id: String) {
+        briefs[id]?.isHandled = true
+        if !previewing { ChatBrief.save(briefs, to: IslandPaths.briefsURL) }
+    }
+
+    /// Your correction: it wins over every guess, and teaches the next ones. The guesses that shared the section it left are
+    /// asked again, since they may be wrong for the same reason.
     func move(_ group: CatalogGroup, to section: CatalogSection) {
-        memory.chosen[group.id] = section
+        memory.choose(section, for: group)
+        doubted.formUnion(groups.filter { !$0.isCertain && $0.section == group.section && $0.id != group.id }.map(\.id))
         if !previewing { memory.save(to: IslandPaths.catalogURL) }
         rebuild()
+        guess()
     }
 
     func chat(_ id: String) -> CatalogChat? { chats.first { $0.id == id } }
@@ -272,7 +344,8 @@ final class DashboardModel: ObservableObject {
     }
 
     /// Demos and snapshots.
-    func preview(chats: [CatalogChat], guesses: [String: CatalogSection], digest: TranscriptDigest? = nil) {
+    func preview(chats: [CatalogChat], guesses: [String: CatalogSection], digest: TranscriptDigest? = nil, briefs: [String: ChatBrief] = [:]) {
+        self.briefs = briefs
         previewing = true
         self.chats = chats
         memory.guessed = guesses
