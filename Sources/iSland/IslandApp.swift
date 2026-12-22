@@ -339,7 +339,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startHistory()
         }
         startServer(args: args)
-        ensureLaunchAtLogin()
+        if !args.contains("--demo") {
+            let began = Date()
+            // Runs once the main thread is free, so the log tells how long a busy login held the app back.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [store] in
+                IslandLog.write("app", String(format: "ready %.1f s after its setup", Date().timeIntervalSince(began)))
+                if OnboardingModel.isDone { store.showToast(.hello, for: 5) }
+            }
+        }
+        // It asks a system service and waits for the answer, which can be slow while the Mac is still logging in.
+        DispatchQueue.global(qos: .utility).async { Self.ensureLaunchAtLogin() }
     }
 
     // MARK: What you were working on
@@ -375,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// iSland starts with the Mac: it turns its own login item on at launch, unless you switched it off in the menu. (A
     /// development build, which lives under `.build`, never registers itself: it would take the place of the installed app.)
-    private func ensureLaunchAtLogin() {
+    nonisolated private static func ensureLaunchAtLogin() {
         guard !UserDefaults.standard.bool(forKey: LoginItem.optOutKey), !Bundle.main.bundlePath.contains("/.build/"),
               Bundle.main.bundlePath.hasSuffix(".app") else { return }
         let service = SMAppService.mainApp

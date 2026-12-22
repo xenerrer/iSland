@@ -208,6 +208,7 @@ enum L10n {
         "Displays": "Telas",
         "Show all %d": "Ver todos os %d",
         "Show fewer": "Ver menos",
+        "Ready. Point at the notch to open it.": "Ligado. Passe o mouse no notch para abrir.",
         "See details": "Ver detalhes",
         "Waiting for you": "Esperando você",
         "Dealt with": "Resolvido",

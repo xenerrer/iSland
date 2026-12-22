@@ -815,3 +815,15 @@ import Testing
         #expect(store.visibleRecents.isEmpty)
     }
 }
+
+@MainActor
+@Suite("Hello at launch") struct HelloTests {
+    @Test func theHelloIsNotAFinishedChat() {
+        let store = SessionStore()
+        store.showToast(.hello, for: 60)
+        #expect(store.toast?.isHello == true)
+        #expect(!SessionStore.FinishToast(sessionId: "a", title: "x", seconds: 30).isHello)
+        store.dismissToast()
+        #expect(store.toast == nil)
+    }
+}

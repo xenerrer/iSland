@@ -125,7 +125,14 @@ final class SessionStore: ObservableObject {
     var onTurnFinished: ((AgentSession) -> Void)?
 
     /// A job that just finished, announced under the notch for a few seconds (see `showToast`).
-    struct FinishToast: Equatable { var sessionId: String; var title: String; var seconds: Int }
+    struct FinishToast: Equatable {
+        var sessionId: String
+        var title: String
+        var seconds: Int
+        /// Shown at launch: with no chat running the closed island looks just like the notch, so it says it is there.
+        static let hello = FinishToast(sessionId: "", title: "iSland", seconds: 0)
+        var isHello: Bool { sessionId.isEmpty }
+    }
     @Published private(set) var toast: FinishToast?
     private var toastTimer: Timer?
 

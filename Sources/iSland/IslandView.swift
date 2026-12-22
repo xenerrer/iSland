@@ -179,7 +179,7 @@ struct IslandView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: layout.notch.height)
             Button {
-                store.focus(toast.sessionId)
+                if toast.isHello { store.expanded = true } else { store.focus(toast.sessionId) }
                 store.dismissToast()
             } label: {
                 HStack(spacing: 10) {
@@ -188,7 +188,7 @@ struct IslandView: View {
                         .foregroundStyle(Color(red: 0.30, green: 0.85, blue: 0.45))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(toast.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.white).lineLimit(1)
-                        Text(L10n.detail("Done") + " · " + DurationFormat.short(toast.seconds))
+                        Text(toast.isHello ? L10n.t("Ready. Point at the notch to open it.") : L10n.detail("Done") + " · " + DurationFormat.short(toast.seconds))
                             .font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.8))
                     }
                     Spacer(minLength: 0)
@@ -198,7 +198,7 @@ struct IslandView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(toast.title + ", " + L10n.detail("Done"))
+            .accessibilityLabel(toast.title + ", " + (toast.isHello ? L10n.t("Ready. Point at the notch to open it.") : L10n.detail("Done")))
         }
         .frame(width: max(IslandLayout.toastWidth, layout.notch.width), alignment: .top)
     }
