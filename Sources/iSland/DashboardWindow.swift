@@ -150,6 +150,8 @@ final class DashboardModel: ObservableObject {
     @Published private(set) var groups: [CatalogGroup] = []
     @Published private(set) var guessing = false
     @Published var search = ""
+    /// Sections showing every project instead of the newest few.
+    @Published var expanded: Set<CatalogSection> = []
 
     private let store: SessionStore
     private let index = DesktopChatIndex()

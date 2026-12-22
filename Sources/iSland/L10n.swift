@@ -206,6 +206,8 @@ enum L10n {
         "Finish": "Concluir",
         "Animation": "Animação",
         "Displays": "Telas",
+        "Show all %d": "Ver todos os %d",
+        "Show fewer": "Ver menos",
         "All projects": "Todos os projetos",
         "Find a project": "Buscar projeto",
         "Nothing found": "Nada encontrado",

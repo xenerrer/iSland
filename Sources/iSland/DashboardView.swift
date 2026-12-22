@@ -78,7 +78,7 @@ struct DashboardView: View {
         for section in order.sorted(by: { counts[$0]! > counts[$1]! }) {
             let shortest = heights.indices.min { heights[$0] < heights[$1] }!
             result[shortest].append(section)
-            heights[shortest] += counts[section]! + 1
+            heights[shortest] += min(counts[section]!, 5) + 1
         }
         return (wide, result)
     }
@@ -158,9 +158,19 @@ struct DashboardView: View {
 
     private func sectionTile(_ section: CatalogSection, _ all: [CatalogGroup], columns: Int) -> some View {
         let groups = all.filter { $0.section == section }
+        // The newest ones: a long section must not push the others out of sight. A search shows all it finds.
+        let limit = columns > 1 ? columns * 3 : 5
+        let whole = model.expanded.contains(section) || !model.search.isEmpty
         return VStack(alignment: .leading, spacing: 10) {
             tileTitle(section.title, section.symbol, groups.count)
-            grid(columns) { ForEach(groups) { card($0) } }
+            grid(columns) { ForEach(whole ? groups : Array(groups.prefix(limit))) { card($0) } }
+            if groups.count > limit && model.search.isEmpty {
+                Button(whole ? L10n.t("Show fewer") : L10n.n("Show all %d", groups.count)) {
+                    if whole { model.expanded.remove(section) } else { model.expanded.insert(section) }
+                }
+                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
+                .padding(.vertical, 3)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
