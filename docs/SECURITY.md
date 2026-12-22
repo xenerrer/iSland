@@ -17,7 +17,7 @@ O iSland roda como o usuário, sem rede, e conversa com os agentes (Claude Code,
 | Histórico de projetos | Revelar o que você estava fazendo | `~/.island/recent.json` 0600 (pasta 0700): só nome da pasta, caminho, título do chat e hora; sem conteúdo de conversa; expira em 48 h; "Esquecer projetos recentes" apaga tudo |
 | Notificações | Texto na tela de bloqueio | Só nome do chat, tempo e tipo da pergunta; nunca o comando ou o pedido |
 
-| Prévia do vídeo (opcional) | Capturar a tela além do necessário | Desligada por padrão; precisa da permissão de Gravação de Tela do macOS; captura só a janela do player, em baixa resolução, só enquanto o bloco de música está visível; a imagem fica em memória, nunca é gravada nem enviada |
+| Tela | Gravar o que você vê | O app não grava a tela nem pede a permissão de Gravação de Tela; o `check.sh` falha se algum código voltar a usar isso |
 
 | Janela de projetos | Expor o conteúdo das conversas | Só com a janela aberta e só do chat selecionado, lê o fim (4 MB) da transcrição que o Claude Code já guarda neste Mac; fica em memória, some ao voltar para o notch, nunca é gravada nem enviada; links do texto não são clicáveis |
 

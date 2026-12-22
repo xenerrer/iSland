@@ -54,7 +54,13 @@ vendored_adapter_unchanged() {
   (cd ThirdParty/mediaremote-adapter && shasum -a 256 -c CHECKSUMS.txt > /dev/null)
 }
 
+# Recording the screen makes streaming services black out their video, and is none of the app's business.
+never_records_the_screen() {
+  ! grep -rnE "ScreenCaptureKit|SCStream|CGRequestScreenCaptureAccess|CGDisplayStream" Sources
+}
+
 echo "iSland check"
+step "the app never records the screen" never_records_the_screen
 step "Portuguese strings: no duplicate keys" l10n_has_no_duplicate_keys
 step "third-party adapter matches its pinned checksums" vendored_adapter_unchanged
 step "swift build" swift build
