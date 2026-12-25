@@ -15,6 +15,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var subscriptions = Set<AnyCancellable>()
     /// Shows the pomodoro setup panel in the island; set by the app.
     var openPomodoroSetup: () -> Void = {}
+    /// Asks for the link of a cloud session; set by the app.
+    var addCloudSession: () -> Void = {}
     /// Shows the first-run guide; set by the app.
     var openGuide: () -> Void = {}
 
@@ -119,6 +121,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         notifications.target = self
         notifications.state = appearance.notify ? .on : .off
         menu.addItem(notifications)
+
+        let cloud = NSMenuItem(title: L10n.t("Add a cloud session…"), action: #selector(addCloud), keyEquivalent: "")
+        cloud.target = self
+        menu.addItem(cloud)
 
         let forget = NSMenuItem(title: L10n.t("Forget recent projects"), action: #selector(forgetRecent), keyEquivalent: "")
         forget.target = self
@@ -258,6 +264,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func selectOpenDelay(_ sender: NSMenuItem) {
         if let seconds = sender.representedObject as? Double { appearance.hoverDelay = seconds }
     }
+
+    @objc private func addCloud() { addCloudSession() }
 
     @objc private func toggleSounds() { appearance.sounds.toggle() }
 

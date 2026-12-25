@@ -511,6 +511,25 @@ final class SessionStore: ObservableObject {
 
     func loadHistory(_ loaded: RecentHistory) { history = loaded }
 
+    // MARK: - Cloud sessions
+
+    /// Sessions at claude.ai/code pinned by link. Apart from `sessions`: they have no state, so they never count as working.
+    @Published private(set) var cloudSessions = CloudSessionList()
+
+    func loadCloud(_ loaded: CloudSessionList) { cloudSessions = loaded }
+    func addCloud(_ session: CloudSession) { var next = cloudSessions; next.add(session); cloudSessions = next }
+    func renameCloud(_ session: CloudSession, to name: String) { var next = cloudSessions; next.rename(id: session.id, to: name); cloudSessions = next }
+    func removeCloud(_ session: CloudSession) { var next = cloudSessions; next.remove(id: session.id); cloudSessions = next }
+
+    /// The conversation, in the default browser (where you are signed in to claude.ai).
+    func open(_ session: CloudSession) {
+        guard let url = session.url, NSWorkspace.shared.open(url) else {
+            IslandLog.write("anomaly", "a cloud session could not be opened")
+            return
+        }
+        IslandLog.write("cloud", "opened a cloud session")
+    }
+
     // MARK: - Favorites
 
     /// Projects pinned by the user: they stay until removed.

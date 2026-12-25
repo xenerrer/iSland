@@ -827,3 +827,17 @@ import Testing
         #expect(store.toast == nil)
     }
 }
+
+@MainActor
+@Suite("Cloud sessions in the store") struct CloudStoreTests {
+    @Test func theyAreApartFromTheLocalOnes() {
+        let store = SessionStore()
+        store.addCloud(CloudSession(link: "session_01HJKLMNOPQRSTUVWXYZ", name: "A")!)
+        #expect(store.cloudSessions.items.count == 1)
+        #expect(store.sessions.isEmpty && store.overall == .idle && store.closedStatus == nil) // no state is ever claimed
+        store.renameCloud(store.cloudSessions.items[0], to: "B")
+        #expect(store.cloudSessions.items[0].name == "B")
+        store.removeCloud(store.cloudSessions.items[0])
+        #expect(store.cloudSessions.items.isEmpty)
+    }
+}

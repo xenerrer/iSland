@@ -302,6 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // `--dashboard-cycle` (with --demo): open the window, minimise it, close it, and print what happened.
         if args.contains("--dashboard-cycle") { runDashboardCycle() }
+        // `--click-cloud <link>` (with --demo): pin that session and click its row with a real mouse event.
+        if let i = args.firstIndex(of: "--click-cloud"), i + 1 < args.count { runCloudClick(link: args[i + 1]) }
+        statusMenu?.addCloudSession = { [weak self] in self?.addCloudSession() }
         statusMenu?.openGuide = { [weak self] in self?.showGuide() }
         statusMenu?.clearHistory = { [store] in store.clearHistory() }
         if !OnboardingModel.isDone { DispatchQueue.main.async { [weak self] in self?.showGuide() } } // the first run
@@ -362,6 +365,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         loaded.prune()
         store.loadHistory(loaded)
         store.loadFavorites(FavoriteList.load(from: IslandPaths.favoritesURL))
+        store.loadCloud(CloudSessionList.load(from: IslandPaths.cloudURL))
+        store.$cloudSessions
+            .dropFirst()
+            .removeDuplicates()
+            .sink { $0.save(to: IslandPaths.cloudURL) }
+            .store(in: &subscriptions)
         store.$favorites
             .dropFirst()
             .removeDuplicates()
@@ -444,6 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store, appearance: appearance, widgets: widgets, mirror: mirror, layout: layout, display: display,
             onSettings: { [weak self] in self?.showSettings() },
             onAddFavorite: { [weak self] in self?.showFavoritePicker() },
+            onRenameCloud: { [weak self] in self?.renameCloudSession($0) },
             onExpand: { [weak self] in self?.dashboard.show() }))
         host.sizingOptions = [] // the panel has a fixed frame: no re-measuring of the root view on every update
         panel.contentView = host
@@ -575,6 +585,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showGuide() { guideWindow.show(model: guideModel) }
 
+    /// Dialogs run once the menu that asked for them is gone.
+    private func addCloudSession() {
+        DispatchQueue.main.async { [store] in
+            if let session = CloudSessionDialog.ask() { store.addCloud(session) }
+        }
+    }
+
+    private func renameCloudSession(_ session: CloudSession) {
+        DispatchQueue.main.async { [store] in
+            if let changed = CloudSessionDialog.ask(editing: session) { store.renameCloud(session, to: changed.name ?? "") }
+        }
+    }
+
     private func showFavoritePicker() {
         FavoritePicker.show(store: store)
         islands.forEach { $0.hover?.refreshInteractivity() }
@@ -693,6 +716,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 RecentProject(agent: "claude", project: name, cwd: "/demo/\(name)", title: name, chatId: "local_fav-\(i)", lastActive: now)
             }))
         }
+        if CommandLine.arguments.contains("--cloud") { // dev flag: pinned cloud sessions
+            for (id, name) in [("session_01DEMODEMODEMO", "Pesquisa de concorrentes"), ("session_02DEMODEMODEMO", nil)] {
+                if let session = CloudSession(link: id, name: name) { store.addCloud(session) }
+            }
+        }
         if CommandLine.arguments.contains("--toast") { // dev flag: the finished toast
             store.showToast(.init(sessionId: "a", title: "Ajustar o visual do notch", seconds: 192), for: 3600)
         }
@@ -702,6 +730,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--newchat") { // dev flag: the folder list, with made-up folders
             store.recentFolders = ["/Users/demo/00. Áudios", "/Users/demo/extracao-empresas", "/Users/demo/iSland", NSHomeDirectory()]
             store.newChatOn = true
+        }
+    }
+
+    private func runCloudClick(link: String) {
+        guard let session = CloudSession(link: link, name: "teste") else { print("not a cloud link"); NSApp.terminate(nil); return }
+        store.addCloud(session)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+            let agents = IslandLayout.agentsTileHeight(sessions: store.sessions.count).map { $0 + IslandLayout.tileGap } ?? 0
+            let fromTop = layout.notch.height + IslandLayout.bentoTop + agents + IslandLayout.cloudTilePadding + IslandLayout.cloudRowHeight / 2
+            let point = NSPoint(x: panel.frame.width / 2, y: panel.frame.height - fromTop)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    panel.sendEvent(event)
+                }
+            }
+            print("clicked at \(point), \(store.sessions.count) local sessions still listed")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { NSApp.terminate(nil) }
         }
     }
 

@@ -94,6 +94,10 @@ import Testing
                                    favoriteCells: 7) // six pinned and the "+": the tile at its tallest
             #expect(size.height <= 560, "\(sessions) sessions, \(recents) recents: \(size.height)")
             #expect(size.height <= IslandLayout.panelHeight)
+            let withCloud = layout.size(open: true, sessions: sessions, request: nil, widgets: everything, closedStatus: true, recents: recents,
+                                        favoriteCells: 7, cloud: 9)
+            #expect(withCloud.height == size.height + IslandLayout.cloudTileHeight(count: 9)! + IslandLayout.tileGap)
+            #expect(withCloud.height <= IslandLayout.panelHeight)
         }
         // the approval tile with the longest command
         let long = PermissionPrompt(tool: "Bash", title: "Run command", detail: String(repeating: "x", count: 2000), waitSeconds: 20)

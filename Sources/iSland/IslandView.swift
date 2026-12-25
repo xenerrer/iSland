@@ -14,6 +14,8 @@ struct IslandView: View {
     var onSettings: () -> Void = {}
     /// The "+" in the favorites tile: a menu of projects to pin.
     var onAddFavorite: () -> Void = {}
+    /// "Rename…" on a pinned cloud session: a dialog.
+    var onRenameCloud: (CloudSession) -> Void = { _ in }
     /// Grows the island into a window.
     var onExpand: () -> Void = {}
 
@@ -274,6 +276,10 @@ struct IslandView: View {
                         PlaceholderTile()
                     }
                     if !store.sessions.isEmpty { AgentsTile(store: store) }
+                    if !store.cloudSessions.items.isEmpty {
+                        CloudTile(sessions: store.cloudSessions.items, hover: store.rowHover, onOpen: { store.open($0) },
+                                  onRename: onRenameCloud, onRemove: { store.removeCloud($0) })
+                    }
                     FavoritesTile(favorites: store.favorites.items, maxRows: IslandLayout.favoriteRows(sessions: store.sessions.count),
                                   live: Set(store.sessions.values.map(SessionStore.historyKey(for:))),
                                   hover: store.rowHover,

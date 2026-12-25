@@ -25,6 +25,8 @@ O iSland roda como o usuário, sem rede, e conversa com os agentes (Claude Code,
 
 | Resumo "onde parei" | Expor o andamento dos projetos | Com a janela aberta, lê o fim da conversa mais recente de cada projeto do último mês; o resumo é feito pelo modelo da Apple no próprio Mac, offline; uma linha por chat fica em `~/.island/briefs.json` (0600), a conversa não é copiada |
 
+| Sessões da nuvem | Abrir endereço malicioso ou usar sua conta | Só guarda o link e o nome que você digita, em `~/.island/cloud.json` (0600); só aceita `https://claude.ai/code/session_…` e remonta o endereço a partir do id; o app não acessa a rede nem lê cookies ou tokens, por isso mostra "Sem status" |
+
 ## Riscos residuais (honestos)
 - Build ad-hoc, sem Hardened Runtime nem notarização: o Gatekeeper avisará. **Antes de vender: Developer ID + notarização.**
 - Qualquer processo do **mesmo usuário** consegue falar com o socket (inevitável em um socket local; mitigado pelo item de aprovações acima).

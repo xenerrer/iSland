@@ -124,7 +124,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { store.dashboardInFront = true }
     func windowDidResignKey(_ notification: Notification) { store.dashboardInFront = false }
 
-    private static func makeMenu() -> NSMenu {
+    static func makeMenu() -> NSMenu {
         let main = NSMenu()
         func add(_ title: String, _ items: [(String, Selector, String)]) {
             let menu = NSMenu(title: title)

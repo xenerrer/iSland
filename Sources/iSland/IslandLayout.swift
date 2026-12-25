@@ -102,7 +102,7 @@ struct IslandLayout: Equatable {
     static let bottomPadding: CGFloat = 14
     static let panelWidth: CGFloat = openWidth + 80
     /// The transparent panel the island is drawn in; bigger than any state of the island.
-    static let panelHeight: CGFloat = 600
+    static let panelHeight: CGFloat = 680
     /// The "new chat" panel: a row per recent folder under the notch, then the way back.
     static let newChatWidth: CGFloat = 340
     static let folderRowHeight: CGFloat = 36
@@ -211,6 +211,16 @@ struct IslandLayout: Equatable {
         sessions > 0 ? agentsTileTop + agentsHeaderHeight + rowsHeight(sessions: sessions) + agentsTileBottom : nil
     }
 
+    /// Pinned cloud sessions: a row each, and past two they scroll, with half a row peeking out.
+    static let cloudRowHeight: CGFloat = 28
+    static let cloudTilePadding: CGFloat = 5
+    static let cloudMaxRows = 2
+    static func cloudTileHeight(count: Int) -> CGFloat? {
+        guard count > 0 else { return nil }
+        let rows = count > cloudMaxRows ? CGFloat(cloudMaxRows) + 0.5 : CGFloat(count)
+        return rows * cloudRowHeight + 2 * cloudTilePadding
+    }
+
     /// The music / pomodoro row, nil when neither is showing.
     static func mediaRowHeight(widgets: WidgetPresence) -> CGFloat? {
         switch (widgets.music, widgets.focus) {
@@ -222,7 +232,7 @@ struct IslandLayout: Equatable {
 
     /// The tiles of the open island, top to bottom. A waiting question takes the grid: its tile, and under it only a slim
     /// rail of the agents; the music, pomodoro and calendar tiles give way.
-    static func tileHeights(sessions: Int, request: PermissionPrompt?, widgets: WidgetPresence, recents: Int, favoriteCells: Int = 0) -> [CGFloat] {
+    static func tileHeights(sessions: Int, request: PermissionPrompt?, widgets: WidgetPresence, recents: Int, favoriteCells: Int = 0, cloud: Int = 0) -> [CGFloat] {
         var tiles: [CGFloat] = []
         if let request {
             tiles.append(cardHeight(for: request))
@@ -231,6 +241,7 @@ struct IslandLayout: Equatable {
         }
         if showsPlaceholder(sessions: sessions, request: false, widgets: widgets, recents: recents, favoriteCells: favoriteCells) { tiles.append(placeholderTileHeight) }
         if let agents = agentsTileHeight(sessions: sessions) { tiles.append(agents) }
+        if let clouds = cloudTileHeight(count: cloud) { tiles.append(clouds) }
         if let favorites = favoritesTileHeight(cells: favoriteCells, maxRows: favoriteRows(sessions: sessions)) { tiles.append(favorites) }
         if let recent = recentsTileHeight(count: recents) { tiles.append(recent) }
         if let media = mediaRowHeight(widgets: widgets) { tiles.append(media) }
@@ -241,7 +252,7 @@ struct IslandLayout: Equatable {
     /// The open island is a grid of tiles with equal gaps: the agents, what you were working on, music and pomodoro, the
     /// calendar. A waiting question takes the grid (see `tileHeights`).
     func size(open: Bool, sessions: Int, request: PermissionPrompt?, widgets: WidgetPresence, closedStatus: Bool,
-              mode: IslandMode = .list, recents: Int = 0, favoriteCells: Int = 0, toast: Bool = false) -> CGSize {
+              mode: IslandMode = .list, recents: Int = 0, favoriteCells: Int = 0, cloud: Int = 0, toast: Bool = false) -> CGSize {
         guard open else {
             let items = Self.pillItems(sessions: sessions, status: closedStatus, widgets: widgets)
             let width = notch.width + (items.isEmpty ? 0 : Self.pillWing(items) * 2)
@@ -266,7 +277,7 @@ struct IslandLayout: Equatable {
                 return CGSize(width: Self.newChatWidth, height: notch.height + Self.topGap + content + Self.bottomPadding)
             }
         }
-        let tiles = Self.tileHeights(sessions: sessions, request: request, widgets: widgets, recents: recents, favoriteCells: favoriteCells)
+        let tiles = Self.tileHeights(sessions: sessions, request: request, widgets: widgets, recents: recents, favoriteCells: favoriteCells, cloud: cloud)
         let content = tiles.reduce(0, +) + CGFloat(max(0, tiles.count - 1)) * Self.tileGap
         return CGSize(width: Self.openWidth, height: notch.height + Self.bentoTop + content + Self.bentoBottom)
     }
@@ -279,7 +290,7 @@ struct IslandLayout: Equatable {
         if hidden { shown.musicPlaying = false; shown.focusRunning = false }
         return size(open: store.isOpen(on: display), sessions: store.sessions.count, request: store.requests.first?.prompt, widgets: shown,
                     closedStatus: store.closedStatus != nil && !hidden, mode: store.mode, recents: store.visibleRecents.count,
-                    favoriteCells: max(1, store.favorites.items.count), toast: store.toast != nil && !hidden)
+                    favoriteCells: max(1, store.favorites.items.count), cloud: store.cloudSessions.items.count, toast: store.toast != nil && !hidden)
     }
 }
 
