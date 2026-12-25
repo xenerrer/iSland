@@ -8,6 +8,7 @@ import Testing
     @Test func everyFormOfTheLinkOpensTheSamePage() {
         for link in [id, "https://claude.ai/code/\(id)", "claude.ai/code/\(id)", " https://claude.ai/code/\(id)?from=cli&m=0\n", "https://claude.ai/code/\(id)/"] {
             #expect(CloudSession(link: link)?.url?.absoluteString == "https://claude.ai/code/\(id)", "\(link)")
+            #expect(CloudSession(link: link)?.appLink?.absoluteString == "claude://code/\(id)")
         }
     }
 
@@ -43,6 +44,6 @@ import Testing
     /// A file edited by hand cannot make the app open another address.
     @Test func aTamperedIdOpensNothing() throws {
         let list = try JSONDecoder().decode(CloudSessionList.self, from: Data(#"{"items":[{"id":"../../evil"}]}"#.utf8))
-        #expect(list.items.count == 1 && list.items[0].url == nil)
+        #expect(list.items.count == 1 && list.items[0].url == nil && list.items[0].appLink == nil)
     }
 }

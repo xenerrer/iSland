@@ -521,8 +521,13 @@ final class SessionStore: ObservableObject {
     func renameCloud(_ session: CloudSession, to name: String) { var next = cloudSessions; next.rename(id: session.id, to: name); cloudSessions = next }
     func removeCloud(_ session: CloudSession) { var next = cloudSessions; next.remove(id: session.id); cloudSessions = next }
 
-    /// The conversation, in the default browser (where you are signed in to claude.ai).
+    /// The conversation, in the Claude app like the local ones; in the browser only when the app is not installed.
     func open(_ session: CloudSession) {
+        if let link = session.appLink, NSWorkspace.shared.urlForApplication(withBundleIdentifier: ClaudeDesktop.bundleIdentifier) != nil {
+            ProcessTree.open(chat: link)
+            IslandLog.write("cloud", "opened a cloud session in the Claude app")
+            return
+        }
         guard let url = session.url, NSWorkspace.shared.open(url) else {
             IslandLog.write("anomaly", "a cloud session could not be opened")
             return

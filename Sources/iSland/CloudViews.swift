@@ -2,7 +2,7 @@ import AppKit
 import IslandCore
 import SwiftUI
 
-/// Pinned cloud sessions: a click opens the conversation in the browser. Their state cannot be known (see `CloudSession`), and
+/// Pinned cloud sessions: a click opens the conversation in the Claude app. Their state cannot be known (see `CloudSession`), and
 /// the row says so.
 struct CloudTile: View {
     let sessions: [CloudSession]

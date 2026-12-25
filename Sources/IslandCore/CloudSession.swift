@@ -18,6 +18,9 @@ public struct CloudSession: Codable, Equatable, Identifiable, Sendable {
     /// Always rebuilt from the id, so what opens can only be a session page on claude.ai.
     public var url: URL? { Self.isId(id) ? URL(string: "https://claude.ai/code/" + id) : nil }
 
+    /// The same conversation inside the Claude app, by the link the app itself uses for its cloud sessions.
+    public var appLink: URL? { Self.isId(id) ? URL(string: "claude://code/" + id) : nil }
+
     static func id(in link: String) -> String? {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if isId(text) { return text }

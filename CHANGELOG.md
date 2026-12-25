@@ -3,7 +3,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow SemVer.
 
 ## [Unreleased]
 
-- Cloud sessions (claude.ai/code) can be pinned by link from the settings menu. They show "No status": Claude Code has no supported way for another app to list them or read their state.
+- Cloud sessions (claude.ai/code) can be pinned by link from the settings menu; a click opens them in the Claude app. They show "No status": Claude Code has no supported way for another app to list them or read their state.
 
 - Removed the live video preview: it recorded the player's window, which made Netflix and similar services black out the video. The app no longer records the screen.
 
